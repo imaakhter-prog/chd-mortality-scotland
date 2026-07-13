@@ -1,0 +1,206 @@
+---
+title: "**Premature Coronary Heart Disease Mortality in 
+Scotland: How has mortality rate changed between 2003-2022 across NHS Health Boards?**"
+author: "Fatema Ima"
+date: "2025-12-01"
+output: 
+ pdf_document:
+  keep_tex: true
+header-includes:
+    - \usepackage{xcolor}
+    - \pagecolor{pink!30} #using a pink background
+---
+
+## **INTRODUCTION**
+
+Premature Coronary Heart Disease (CHD) remains a major public health concern in Scotland. This report targets the public health stakeholders, NHS policy makers who are interested to understand the long term trends in CHD. The key message is to highlight how premature CHD mortality rates have changed over the past decades (2003-2022) and to identify which NHS Health Boards have consistently higher mortality rates. The aim to create this report on this health data is to support evidence informed awareness of the community and also resource allocation.
+
+The data is analyzed by doing yearly average across the NHS boards and also Boards' average for each year. Even though it presents a straightforward summary of the mortality rate, it might have its own limitations like local fluctuation in a year or why one specific board varied for a specific year. Nonetheless, the visualization is aimed for an easy accessible view for the intended audiences.
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo=FALSE)
+
+## Load packages
+library (readxl)
+library (dplyr)
+library (ggplot2)
+library (tidyverse)
+library(kableExtra)
+library(tinytex)
+```
+
+## **DATA ACQUISITION**
+
+This analysis used routinely collected public health data from the Scottish Public Health Observatory (ScotPHO), focusing on age-sex standardized premature CHD mortality rates (\>75) per 100,000 population across 14 NHS health boards. However, this dataset has its own limitations. It only reports the mortality number without any mention of underlying risk factors or demographic breakdowns. A year to year variation might be influenced by the environmental factors, population shifts, external events or other medical intervention.
+
+```{r load-data}
+data <-read_excel ("ScotPHO.xlsx")
+```
+
+*INSPECTION OF THE DATA*
+
+```{r inspect-data, echo=FALSE, results='asis'}
+#preview first 4 rows
+data_preview <- head(data, 4) %>%
+  select(area_name, year, numerator, measure)
+
+
+#Table for preview
+knitr::kable(
+  data_preview, 
+  caption = "Preview of Raw Data Fields",
+  digits = 1,
+ booktabs = TRUE
+  )
+```
+
+*DATA CLEANING*
+
+*Rename Columns, Standardize Area Names, and Select Key Variables :*
+
+The variables like "area_name" & "year" are capitalized. As the area names had "NHS" for each cells, it is removed for redundancy and improved readability. For the variable "measure", it is replaced with CHD_Mortality_Rate. The cleaned dataset provides a consistent structure for the subsequent grouping and summarisation
+
+```{r cleaning, echo= FALSE}
+
+#perform cleaning
+tidy_data <- data %>%
+  rename (
+    CHD_Mortality_Rate= measure,
+  Area_Name= area_name,
+  Year= year
+  ) %>%
+  mutate(
+    Area_Name = str_replace(Area_Name, "NHS\\s+", "")
+  ) %>%
+  select (Area_Name, Year, CHD_Mortality_Rate) %>%
+  arrange (Area_Name, Year)
+
+#show first few rows of cleaned data
+clean_preview <- head(tidy_data, 4)
+
+knitr::kable(
+  clean_preview,
+  caption = "Preview of Cleaned Data",
+  digits = 1,
+  booktabs = TRUE
+)
+```
+
+## DATA TRANSFORMATION
+
+To explore trends at national and regional levels, the dataset was transformed in two ways. First, CHD mortality values were averaged across all health boards for each calendar year, producing a national‑level trend. Second, in order to compare long-term mortality rates between regions, mortality values were averaged over the given years for each health board. Grouping and summarisation were performed using dplyr, ensuring reproducible transformations.
+
+## DATA ANALYSIS
+
+*Average Mortality Rate by Year*
+
+Here we calculate the average of CHD_Mortality_Rate of the health boards for each year, using "group_by".
+
+```{r avg_by_year}
+
+avg_by_year <- tidy_data %>%
+  group_by(Year) %>%
+  summarise(
+    avg_mortality_rate = mean(CHD_Mortality_Rate, na.rm = TRUE)
+)
+knitr::kable(avg_by_year)
+
+```
+
+*Average Mortality Rate by Health Boards*
+
+Here we calculate the average of CHD_Mortality_Rate of the total years for each health board, using "group_by".
+
+```{r avg_by_healthboard}
+
+avg_by_healthboard <- tidy_data %>%
+  group_by(Area_Name) %>%
+  summarise(
+    avg_mortality_rate = mean(CHD_Mortality_Rate, na.rm = TRUE)
+) %>%
+arrange (desc(avg_mortality_rate))
+
+knitr::kable(avg_by_healthboard)
+```
+
+## **DATA VISUALIZATION**
+
+# Line plot: CHD Mortality Trend over the Years
+
+```{r line-plot, echo= FALSE}
+avg_by_year <- avg_by_year %>%
+  arrange (Year) %>%
+  ## Bubble points are used to understand the line plot
+  mutate (
+    change = avg_mortality_rate - lag (avg_mortality_rate),
+bubble_color = ifelse (change < 0, "green", "red" )
+) 
+  ggplot (avg_by_year, aes(x= factor(Year), y = avg_mortality_rate)) +  
+  geom_line (group = 1, color = "black", linewidth =1) +  
+  geom_point (aes (color = bubble_color, size = abs(change)), alpha = 0.8, na.rm = TRUE) +  scale_color_identity () +
+  scale_size_continuous (range = c( 3, 8)) +
+  guides (size = "none", color = "none") + 
+  annotate( "point", 
+            x=1, 
+            y= max(avg_by_year$avg_mortality_rate)*1.10, 
+            color = "green", 
+            size = 3) +
+    #description of the bubble point color
+annotate("text", 
+         x= 1.2, 
+         y = max(avg_by_year$avg_mortality_rate)*1.10,
+         label = "Decrease from previous year",
+         hjust = 0, vjust = 1, size = 4) +
+  annotate( "point", 
+            x=1, 
+            y= max(avg_by_year$avg_mortality_rate)*1.05, 
+            color = "red", 
+            size = 3) +
+annotate("text", 
+         x= 1.1, 
+         y = max(avg_by_year$avg_mortality_rate)*1.05,
+         label = "Increase from previous year",
+hjust = 0, vjust = 1, size = 4) +
+  
+  xlab ("Year") + 
+  ylab ("Average CHD mortality (per 100,000)") +  
+  ggtitle ("Trend in CHD Mortality Rates in Scotland (National Average)") +
+  theme_minimal () +
+  theme (axis.text.x = element_text (angle = 90, hjust = 1), legend.position = "right")
+```
+
+*CHD Mortality Rates over the years in Scotland*
+
+To understand the mortality rate over the years, the data is represented by a line-plot. The line plot shows how the average premature CHD mortality rate changed from 2003 and 2022. The red and green bubbles indicate whether mortality increased or decreased compared to the previous year. It is seen from the graph that for almost a decade, the rate was decreasing until 2016 and continued to decrease again for three years until 2020.
+
+# Bar chart: CHD Mortality Trend among the Health Boards
+
+```{r bar-chart}
+avg_by_healthboard %>%
+  rename (mortality_rate = avg_mortality_rate) %>%
+  ggplot(aes(x= reorder (Area_Name, mortality_rate),
+             y= mortality_rate,
+             fill = mortality_rate)) +
+  geom_bar (stat = "identity") +
+  coord_flip() +
+  xlab (NULL) +
+  ylab ("Average CHD Mortality Rate (per 100,000)") + 
+  ggtitle ("Average CHD Mortality Across Health Boards") +
+ theme_minimal ()
+```
+
+*CHD Mortality Rates over the Health Boards in Scotland*
+
+To understand the mortality rate over the NHS Health Boards, the data is represented by a bar-chart.The horizontal bar chart illustrates long‑term average CHD mortality rates across health boards. Boards are arranged from highest to lowest. It is seen from the graph that Greater Glasgow & Clyde has the highest mortality rate and Shetland has the lowest mortality rate.
+
+## CONCLUSION
+
+Overall the finidings show a significant improvement over the decades, however until recently the rate is increasing again indicating that its need further investigation to understand the mortality rate.
+
+## REFERENCES
+
+Scottish Public Health Observatory. (Year). Premature coronary heart disease mortality rates by NHS Health Board. Retrieved from [<https://scotland.shinyapps.io/ScotPHO_profiles_tool/>]
+
+## AI ACKNOWLEDGEMENT
+
+*Part of this report were written with the assistance of OpenAI's Chat GPT (Dec 2025 Version), Prompts included guidance on error and code chunks for visualization.*
